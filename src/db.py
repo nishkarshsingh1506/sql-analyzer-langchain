@@ -4,6 +4,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
+
 from src.config import DB_PATH, MAX_SQL_ROWS
 
 
@@ -79,12 +80,4 @@ def run_readonly_query(
         "truncated": truncated,
     }
 
-
-def run_sql_query(query: str) -> str:
-    """Execute a read-only SQLite SELECT query and return column-named rows as JSON."""
-    try:
-        result = run_readonly_query(query)
-        return json.dumps(result)
-    except (sqlite3.Error, FileNotFoundError) as exc:
-        return json.dumps({"error": f"{type(exc).__name__}: {exc}"})
 

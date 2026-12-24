@@ -140,15 +140,25 @@ def test_run_sql_query_join_and_truncation() -> None:
         "DROP TABLE orders",
         "DELETE FROM orders WHERE order_id = 1001",
         "INSERT INTO sales_reps VALUES (99, 'Test Rep', 'NA', '2025-01-01', 100000.0)",
+        "UPDATE customers SET country = 'X' WHERE customer_id = 1",
     ],
 )
 def test_run_sql_query_blocks_writes_at_sqlite_layer(write_sql: str) -> None:
+    # Snapshot before attempting the write so the test doesn't hardcode random seed values
+    country_before = run_readonly_query(
+        "SELECT country FROM customers WHERE customer_id = 1"
+    )["rows"][0]["country"]
+
     payload = json.loads(run_sql_query.invoke({"query": write_sql}))
     assert "error" in payload
     assert "readonly" in payload["error"].lower()
 
     assert run_readonly_query("SELECT COUNT(*) AS n FROM orders")["rows"][0]["n"] == 240
     assert run_readonly_query("SELECT COUNT(*) AS n FROM sales_reps")["rows"][0]["n"] == 10
+    country_after = run_readonly_query(
+        "SELECT country FROM customers WHERE customer_id = 1"
+    )["rows"][0]["country"]
+    assert country_after == country_before
 
 
 def test_calculate_summary_metrics_empty_single_and_multi() -> None:
@@ -171,3 +181,29 @@ def test_calculate_summary_metrics_empty_single_and_multi() -> None:
     assert multi_payload["stdev"] == pytest.approx(10.0)
     for key in ("min", "max", "sum", "mean", "median", "stdev"):
         assert type(multi_payload[key]) is float
+
+
+
+def test_run_sql_query_blocks_stacked_statements() -> None:
+    payload = json.loads(
+        run_sql_query.invoke({"query": "SELECT 1; DROP TABLE orders"})
+    )
+    assert "error" in payload
+    assert "one statement" in payload["error"].lower()
+    assert run_readonly_query("SELECT COUNT(*) AS n FROM orders")["rows"][0]["n"] == 240
+
+
+@pytest.mark.parametrize(
+    ("bad_sql", "expected_text"),
+    [
+        ("SELECT * FROM no_such_table", "no such table"),
+        ("SELEC * FROM orders", "syntax error"),
+    ],
+)
+def test_run_sql_query_returns_json_error_on_invalid_sql(
+    bad_sql: str, expected_text: str
+) -> None:
+    # Should return valid JSON with an "error" key instead of raising an exception
+    payload = json.loads(run_sql_query.invoke({"query": bad_sql}))
+    assert "error" in payload
+    assert expected_text in payload["error"].lower()

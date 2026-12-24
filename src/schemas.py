@@ -4,24 +4,18 @@ from pydantic import Field, BaseModel, ConfigDict
 from src.config import MAX_SQL_ROWS
 
 
-## The agent state is a dictionary which the agent or llm tracks/sees/uses (mainly messages) to generate responses. By default agent state is an instance of AgentState  class. By default the AgentState class has only 1 field - messages. If a user wants llm to track more custom field then a new class must be created by user which subclasses AgentState. The user can add more fields there. And finally, this new class must be passed to state_schema parameter of the llm call, which tells LangChain runtime to use this schema to create agent state. Also, this same schema is used by checkpointer to take snapshot of agent state to store in memory.
-class SQLAgentState(AgentState):
-    """Per-thread agent state - the snapshot of which the checkpointer saves"""
-    current_plan : NotRequired[list[str]]
-
-
-## Context is a read-only object that carries per-request caller info like user id, session id and roles and per-call flags. The shape of context is provided to llm through state_schema paramter of the call. For that, the user must create a class using @dataclass or by subclassing the Pydantic BaseModel.
+## Context is a read-only object that carries per-request caller info like user id, session id and roles and per-call flags. The shape of context is provided to create_agent(..., context_schema=RequestContext) through context_schema paramter of the call. For that, the user must create a class using @dataclass or by subclassing the Pydantic BaseModel.
 class RequestContext(BaseModel):
     """Immutable per-run metadata passed via create_agent(context_schema=...)."""
     model_config = ConfigDict(frozen=True, extra="forbid")
     user_id : Annotated[str, Field(description= "User Id")]
     session_id : Annotated[str | None, Field(description= "Session Id", default = None)]
     include_plan : Annotated[bool, Field(description= "Include plan or not?", default = True)]
-    max_sql_rows : Annotated[int , Field(description= "Maximum number of rows to fetch.", default = MAX_SQL_ROWS)]
+    max_sql_rows : Annotated[int , Field(description= "Maximum number of rows to fetch.", ge=1, le=500, default = MAX_SQL_ROWS)]
 
 
 class PreferenceItem(BaseModel):
-    """This is custom data type, exactly like a dictionary, with key value pair"""
+    """This is custom data type, exactly like a dictionary, with key value pair.  But since this class subclasses BaseModel from pydantic the contents are accessed using pref.key and pref.value"""
     model_config = ConfigDict(extra="forbid")
     key : Annotated[str, Field(description= "Short snake_case category name, e.g., 'user_role', 'default_region', 'excluded_order_status', 'currency_format'.")]
     value : Annotated[str, Field(description= "Concise factual rule or preference stated by the user.")]
@@ -53,3 +47,8 @@ class SQLAnswer(BaseModel):
         default_factory=list,
         description="Data limits, truncations, filters, or assumptions applied.",
     )
+
+## The agent state is a typed dictionary which the agent or llm tracks/sees/uses (mainly messages) to generate responses. By default agent state is a TypedDict. By default, the TypedDict agent state has only 1 field - messages. If a user wants llm to track more custom field then a new class must be created by user which subclasses AgentState. The user can add more fields there. And finally, this new class must be passed to state_schema parameter of the create_agent(..., state_schema=SQLAgentState), which tells LangChain runtime to use this schema to create agent state. Also, this same schema is used by checkpointer to take snapshot of agent state to store in memory.
+class SQLAgentState(AgentState):
+    """Per-thread agent state - the snapshot of which the checkpointer saves"""
+    current_plan : NotRequired[AnalysisPlan]
