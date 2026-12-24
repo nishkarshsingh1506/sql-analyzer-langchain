@@ -1,0 +1,5 @@
+langchain==1.7.1
+langchain-core==1.9.6
+pydantic==2.14.4
+python-dotenv==1.2.2
+pytest==9.2.0
