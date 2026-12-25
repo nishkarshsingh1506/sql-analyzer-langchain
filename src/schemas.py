@@ -36,7 +36,7 @@ class AnalysisPlan(BaseModel):
     )
 
 class SQLAnswer(BaseModel):
-    """Schema for how the LLM should produce the final response, backed with all queries executed to arrive at answer and any assumptions/caveats"""
+    """Schema for how the LLM should produce the final response, backed with all queries executed to arrive at answer and any caveats"""
     model_config = ConfigDict(extra="forbid")
     answer: str = Field(description="Clear analytical answer grounded in tool results.")
     sql_queries: list[str] = Field(
@@ -45,7 +45,7 @@ class SQLAnswer(BaseModel):
     )
     caveats: list[str] = Field(
         default_factory=list,
-        description="Data limits, truncations, filters, or assumptions applied.",
+        description="Data limits, truncations, filters applied.",
     )
 
 ## The agent state is a typed dictionary which the agent or llm tracks/sees/uses (mainly messages) to generate responses. By default agent state is a TypedDict. By default, the TypedDict agent state has only 1 field - messages. If a user wants llm to track more custom field then a new class must be created by user which subclasses AgentState. The user can add more fields there. And finally, this new class must be passed to state_schema parameter of the create_agent(..., state_schema=SQLAgentState), which tells LangChain runtime to use this schema to create agent state. Also, this same schema is used by checkpointer to take snapshot of agent state to store in memory.

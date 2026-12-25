@@ -1,8 +1,10 @@
 import json
 
 import pytest
+from langchain.tools import ToolRuntime
 
 from src.db import get_readonly_connection, run_readonly_query
+from src.schemas import RequestContext
 from src.tools import (
     calculate_summary_metrics,
     get_database_schema,
@@ -17,6 +19,17 @@ EXPECTED_TABLES = {
     "order_items",
     "refunds",
 }
+
+
+def make_test_runtime(max_sql_rows: int = 100) -> ToolRuntime[RequestContext]:
+    return ToolRuntime(
+        state={"messages": []},
+        context=RequestContext(user_id="test_user", max_sql_rows=max_sql_rows),
+        config={},
+        stream_writer=lambda _chunk: None,
+        tool_call_id="test_call_1",
+        store=None,
+    )
 
 
 def test_seeded_row_counts_and_foreign_keys() -> None:
@@ -113,6 +126,7 @@ def test_get_database_schema_returns_all_six_tables() -> None:
 
 
 def test_run_sql_query_join_and_truncation() -> None:
+    rt = make_test_runtime()
     join_sql = """
         SELECT c.region, ROUND(SUM(oi.line_total_usd), 2) AS revenue_usd
         FROM orders o
@@ -122,13 +136,13 @@ def test_run_sql_query_join_and_truncation() -> None:
         GROUP BY c.region
         ORDER BY revenue_usd DESC
     """
-    payload = json.loads(run_sql_query.invoke({"query": join_sql}))
+    payload = json.loads(run_sql_query.invoke({"query": join_sql, "runtime": rt}))
     assert payload["columns"] == ["region", "revenue_usd"]
     assert payload["row_count"] == 3
     assert payload["truncated"] is False
 
     truncated_payload = json.loads(
-        run_sql_query.invoke({"query": "SELECT * FROM order_items"})
+        run_sql_query.invoke({"query": "SELECT * FROM order_items", "runtime": rt})
     )
     assert truncated_payload["row_count"] == 100
     assert truncated_payload["truncated"] is True
@@ -144,12 +158,13 @@ def test_run_sql_query_join_and_truncation() -> None:
     ],
 )
 def test_run_sql_query_blocks_writes_at_sqlite_layer(write_sql: str) -> None:
-    # Snapshot before attempting the write so the test doesn't hardcode random seed values
     country_before = run_readonly_query(
         "SELECT country FROM customers WHERE customer_id = 1"
     )["rows"][0]["country"]
 
-    payload = json.loads(run_sql_query.invoke({"query": write_sql}))
+    payload = json.loads(
+        run_sql_query.invoke({"query": write_sql, "runtime": make_test_runtime()})
+    )
     assert "error" in payload
     assert "readonly" in payload["error"].lower()
 
@@ -183,10 +198,11 @@ def test_calculate_summary_metrics_empty_single_and_multi() -> None:
         assert type(multi_payload[key]) is float
 
 
-
 def test_run_sql_query_blocks_stacked_statements() -> None:
     payload = json.loads(
-        run_sql_query.invoke({"query": "SELECT 1; DROP TABLE orders"})
+        run_sql_query.invoke(
+            {"query": "SELECT 1; DROP TABLE orders", "runtime": make_test_runtime()}
+        )
     )
     assert "error" in payload
     assert "one statement" in payload["error"].lower()
@@ -203,7 +219,8 @@ def test_run_sql_query_blocks_stacked_statements() -> None:
 def test_run_sql_query_returns_json_error_on_invalid_sql(
     bad_sql: str, expected_text: str
 ) -> None:
-    # Should return valid JSON with an "error" key instead of raising an exception
-    payload = json.loads(run_sql_query.invoke({"query": bad_sql}))
+    payload = json.loads(
+        run_sql_query.invoke({"query": bad_sql, "runtime": make_test_runtime()})
+    )
     assert "error" in payload
     assert expected_text in payload["error"].lower()
